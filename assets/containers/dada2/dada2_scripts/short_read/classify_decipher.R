@@ -1,6 +1,9 @@
 #!/usr/bin/env Rscript
 
+########################################
 # Load necessary libraries
+########################################
+
 suppressMessages(library(optparse))
 suppressMessages(library(dada2))
 suppressMessages(library(ShortRead))
@@ -8,9 +11,16 @@ suppressMessages(library(Biostrings))
 suppressMessages(library(R.utils))
 suppressMessages(library(readr))
 suppressMessages(library(phyloseq))
+suppressMessages(library(digest))
+suppressMessages(library(dplyr))
+suppressMessages(library(tidyr))
 suppressMessages(library(DECIPHER))
 
+
+########################################
 # Define command-line options
+########################################
+
 option_list <- list(
     make_option(c("-i", "--sequence_table"),
         type = "character", default = NULL,
@@ -38,7 +48,82 @@ option_list <- list(
     )
 )
 
+
+########################################
+# Define support functions
+########################################
+
+turn_to_legacy_from_clean <- function(ps) {
+  otu <- taxa$OTU_id
+  
+  tx_df <- taxa |> select(-OTU_id)
+  
+  # Turn all "shaky" classifications into NA
+  tx_df[apply(tx_df, c(1, 2), function(x) startsWith(x, "unclassified_"))] <- NA
+  tx_df[apply(tx_df, c(1, 2), function(x) startsWith(x, "Unclassified_"))] <- NA
+  
+  tax_string <- paste0("k__", tx_df[[1]], ";") # Start with the first column (domain)
+  tax_string[is.na(tx_df[[1]])] <- "k__Unclassified"
+  
+  prefix_list <- c("p__", "c__", "o__", "f__", "g__", "s__", "t__")
+  
+  # Iterate over the remaining columns dynamically
+  for (i in 2:length(colnames(tx_df))) { # Skip the first column (domain)
+    col_name <- colnames(tx_df)[i]
+    tax_string[!(is.na(tx_df[[col_name]]))] <- paste0(
+      tax_string[!(is.na(tx_df[[col_name]]))],
+      prefix_list[i - 1], # Use the corresponding prefix from the list
+      tx_df[[col_name]][!(is.na(tx_df[[col_name]]))],
+      ";"
+    )
+  }
+  tx_df$taxonomy <- tax_string
+  tx_df$OTU_id <- otu
+  
+  tx_df <- tx_df |> select(OTU_id,taxonomy) 
+  
+  return(tx_df)
+}
+
+turn_to_legacy_from_prefixed <- function(ps) {
+  otu <- taxa$OTU_id
+  
+  tx_df <- taxa |> select(-OTU_id)
+  
+  # Turn all "shaky" classifications into NA
+  tx_df[apply(tx_df, c(1, 2), function(x) startsWith(x, "unclassified_"))] <- NA
+  tx_df[apply(tx_df, c(1, 2), function(x) startsWith(x, "Unclassified_"))] <- NA
+  
+  tax_string <- paste0(tx_df[[1]], ";")
+  tax_string[is.na(tx_df[[1]])] <- "k__Unclassified"
+  
+  # Iterate over the remaining columns dynamically
+  for (i in 2:length(colnames(tx_df))) { # Skip the first column (domain)
+    col_name <- colnames(tx_df)[i]
+    tax_string[!(is.na(tx_df[[col_name]]))] <- paste0(
+      tax_string[!(is.na(tx_df[[col_name]]))],
+      tx_df[[col_name]][!(is.na(tx_df[[col_name]]))],
+      ";"
+    )
+  }
+  tx_df$taxonomy <- tax_string
+  tx_df$OTU_id <- otu
+  
+  tx_df <- tx_df |> select(OTU_id,taxonomy) 
+  
+  return(tx_df)
+}
+
+# Test if taxa are prefixed or not
+test_taxa_prefix <- function(taxa) {
+  any(grepl("^(k|p|c|o|f|g|s|t)__", taxa))
+}
+
+
+########################################
 # Parse command-line arguments
+########################################
+
 opt_parser <- OptionParser(option_list = option_list)
 opt <- parse_args(opt_parser)
 
@@ -51,7 +136,11 @@ if (is.null(opt$database)) {
     stop("Error: DECIPHER database is required. Use -d or --database to specify the DECIPHER database.")
 }
 
+
+########################################
 # Main script logic
+########################################
+
 seqtab.nochim <- readRDS(opt$sequence_table) # Load the sequence table
 if (is.null(seqtab.nochim)) {
     stop("Error: Could not read the sequence table. Please check the file path and format.")
@@ -96,11 +185,14 @@ tax_level_cutoff <- ranks[opt$remove]
 
 ps <- subset_taxa(ps, !is.na(tax_table(ps)[, tax_level_cutoff]))
 
-# Rename the OTU's to something shorter
+# Rename OTU's to SHA-1 tsring corresponding to its sequence
 dna <- Biostrings::DNAStringSet(taxa_names(ps))
 names(dna) <- taxa_names(ps)
 ps <- merge_phyloseq(ps, dna)
-taxa_names(ps) <- paste0("ASV", seq(ntaxa(ps)))
+
+sha1_hashes <- sapply(as.character(dna), digest, algo = "sha1", serialize = FALSE)
+
+taxa_names(ps) <- sha1_hashes
 
 outseqs <- refseq(ps)
 writeXStringSet(outseqs,
@@ -110,92 +202,21 @@ writeXStringSet(outseqs,
 
 
 otu <- as.data.frame(t(otu_table(ps)))
+otu$OTU_id <- rownames(otu)
 
-turn_to_legacy_from_clean <- function(ps) {
-    otu <- as.data.frame(t(otu_table(ps)))
-    colnames(otu) <- make.names(colnames(otu))
-    otu$OTU_id <- rownames(otu)
-
-    tx_df <- as.data.frame(tax_table(ps))
-
-    # Turn all "shaky" classifications into NA
-    tx_df[apply(tx_df, c(1, 2), function(x) startsWith(x, "unclassified_"))] <- NA
-    tx_df[apply(tx_df, c(1, 2), function(x) startsWith(x, "Unclassified_"))] <- NA
-
-    tax_string <- paste0("k__", tx_df[[1]], ";") # Start with the first column (domain)
-    tax_string[is.na(tx_df[[1]])] <- "k__Unclassified"
-
-    prefix_list <- c("p__", "c__", "o__", "f__", "g__", "s__", "t__")
-
-    # Iterate over the remaining columns dynamically
-    for (i in 2:length(colnames(tx_df))) { # Skip the first column (domain)
-        col_name <- colnames(tx_df)[i]
-        tax_string[!(is.na(tx_df[[col_name]]))] <- paste0(
-            tax_string[!(is.na(tx_df[[col_name]]))],
-            prefix_list[i - 1], # Use the corresponding prefix from the list
-            tx_df[[col_name]][!(is.na(tx_df[[col_name]]))],
-            ";"
-        )
-    }
-    tx_df$taxonomy <- tax_string
-    tx_df$OTU_id <- rownames(tx_df)
-    # Remove all ASVs that are classified as "Unclassified"
-    tx_df <- tx_df[!is.na(tx_df[[1]]), ]
-
-    seqtab <- otu[otu$OTU_id %in% tx_df$OTU_id, ]
-
-    feature_table <- merge(seqtab, tx_df[, colnames(tx_df) %in% c("taxonomy", "OTU_id")],
-        by = "OTU_id", all.x = TRUE
-    )
-    return(feature_table)
-}
-
-turn_to_legacy_from_prefixed <- function(ps) {
-    otu <- as.data.frame(t(otu_table(ps)))
-    colnames(otu) <- make.names(colnames(otu))
-    otu$OTU_id <- rownames(otu)
-
-    tx_df <- as.data.frame(tax_table(ps))
-
-    # Turn all "shaky" classifications into NA
-    tx_df[apply(tx_df, c(1, 2), function(x) startsWith(x, "unclassified_"))] <- NA
-    tx_df[apply(tx_df, c(1, 2), function(x) startsWith(x, "Unclassified_"))] <- NA
-
-    tax_string <- paste0(tx_df[[1]], ";")
-    tax_string[is.na(tx_df[[1]])] <- "k__Unclassified"
-
-    # Iterate over the remaining columns dynamically
-    for (i in 2:length(colnames(tx_df))) { # Skip the first column (domain)
-        col_name <- colnames(tx_df)[i]
-        tax_string[!(is.na(tx_df[[col_name]]))] <- paste0(
-            tax_string[!(is.na(tx_df[[col_name]]))],
-            tx_df[[col_name]][!(is.na(tx_df[[col_name]]))],
-            ";"
-        )
-    }
-    tx_df$taxonomy <- tax_string
-    tx_df$OTU_id <- rownames(tx_df)
-    # Remove all ASVs that are classified as "Unclassified"
-    tx_df <- tx_df[!is.na(tx_df[[1]]), ]
-
-
-    seqtab <- otu[otu$OTU_id %in% tx_df$OTU_id, ]
-
-    feature_table <- merge(seqtab, tx_df[, colnames(tx_df) %in% c("taxonomy", "OTU_id")],
-        by = "OTU_id", all.x = TRUE
-    )
-    return(feature_table)
-}
-
-# Test if taxa are prefixed or not
-test_taxa_prefix <- function(taxa) {
-    any(grepl("^(k|p|c|o|f|g|s|t)__", taxa))
-}
+taxa <- as.data.frame(tax_table(ps))
+taxa$OTU_id <- rownames(taxa)
 
 if (test_taxa_prefix(taxid)) {
-    feature_table <- turn_to_legacy_from_prefixed(ps)
+  # Turn taxa matrix into string
+  tax_strings <- turn_to_legacy_from_prefixed(taxa)
+  # Merge with count data
+  feature_table <- merge(otu, tax_strings, by = "OTU_id", all.x = TRUE)
 } else {
-    feature_table <- turn_to_legacy_from_clean(ps)
+  # Turn taxa matrix into string
+  tax_strings <- turn_to_legacy_from_clean(taxa)
+  # Merge with count data
+  feature_table <- merge(otu, tax_strings, by = "OTU_id", all.x = TRUE)
 }
 
 write_tsv(feature_table, file = "feature_table.tsv")
