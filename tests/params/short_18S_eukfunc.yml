@@ -1,0 +1,17 @@
+workflow_mode: short_read
+input_reads: tests/data/reads/short_18S
+outdir: results/test-short-18S-eukfunc
+marker_gene: 18S
+classify_taxa: true
+guide_tree: false
+run_faprotax: false
+run_funguild: false
+run_eukfunc: true
+remove_primers:
+  # 18S primers recommended for soil protists
+  ## TAReuk454FWD1
+  fwd_primer: 'CCAGCASCYGCGGTAATTCC'
+  ## TAReukREV3
+  rev_primer: 'ACTTTCGTTCTTGATYRA'
+decipher_classify_taxa:
+  reference_database: '$DATABASES/dada2/decipher_classifier/pr2/DECIPHER_PR2_20261207.RData'

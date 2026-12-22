@@ -38,8 +38,10 @@ workflow {
     def mode = (params.workflow_mode ?: 'short_read').toString().trim().toLowerCase()
     def markerGene = (params.marker_gene ?: '').toString().trim().toUpperCase()
     def taxGuideTree = params.guide_tree as boolean
+    def runPicrust = params.run_picrust as boolean
     def runFaprotax = params.run_faprotax as boolean
     def runFunguild = params.run_funguild as boolean
+    def runEukfunc = params.run_eukfunc as boolean
     def classifyTaxa = params.classify_taxa as boolean
     def readsCh = null
 
@@ -66,37 +68,42 @@ workflow {
                     Note: Pipeline for running DADA2 pipeline through Nextflow
     #####################################################################################################
 
-    workflow mode: ${mode}
-    marker gene  : ${markerGene ?: '(not set)'}
-    input reads  : ${params.input_reads}
-    seq table    : ${params.seq_table}
-    outdir       : ${params.outdir}
-    classify taxa: ${params.classify_taxa}
-    guide tree   : ${taxGuideTree}
-    downstream   : faprotax=${runFaprotax}, funguild=${runFunguild}
+    workflow mode         : ${mode}
+    marker gene           : ${markerGene ?: '(not set)'}
+    input reads           : ${params.input_reads}
+    seq table             : ${params.seq_table}
+    outdir                : ${params.outdir}
+    classify taxa         : ${params.classify_taxa}
+    guide tree            : ${taxGuideTree}
+    copy number correction: picrust=${runPicrust}
+    downstream            : faprotax=${runFaprotax}, funguild=${runFunguild}, eukfunc=${runEukfunc}
     """.stripIndent()
 
-    if ((runFaprotax || runFunguild) && !markerGene) {
-        error "When a downstream interpretation tool is selected, 'params.marker_gene' must be set to '16S' or 'ITS'."
+    if ((runFaprotax || runFunguild || runEukfunc) && !markerGene) {
+        error "When a downstream interpretation tool is selected, 'params.marker_gene' must be set to '16S', '18S'or 'ITS'."
     }
 
-    if (markerGene && !(markerGene in ['16S', 'ITS'])) {
-        error "Unsupported marker_gene='${params.marker_gene}'. Supported marker genes: '16S', 'ITS'."
+    if (markerGene && !(markerGene in ['16S', '18S','ITS'])) {
+        error "Unsupported marker_gene='${params.marker_gene}'. Supported marker genes: '16S', '18S','ITS'."
     }
 
-    if (markerGene == 'ITS' && runFaprotax) {
+    if (runFaprotax && (markerGene == 'ITS' || markerGene == '18S')) {
         error "FAPROTAX is only valid for marker_gene='16S'."
     }
 
-    if (markerGene == '16S' && runFunguild) {
+    if (runFunguild && (markerGene == '16S' || markerGene == '18S')) {
         error "FUNGuild is only valid for marker_gene='ITS'."
     }
+    
+    if (runEukfunc && (markerGene == '16S' || markerGene == 'ITS')) {
+        error "EukFunc is only valid for marker_gene='18S'."
+    }
 
-    if (markerGene == '16S' && taxGuideTree) {
+    if (taxGuideTree && (markerGene == '16S' || markerGene == '18S')) {
         warning "Taxonomy-based guide tree only recommended for marker_gene='ITS'."
     }
 
-    if (classifyTaxa == false && (runFaprotax || runFunguild)) {
+    if (classifyTaxa == false && (runFaprotax || runFunguild || runEukfunc)) {
         error "Downstream interpretation tools are only valid when taxonomy classification is performed. Please set 'params.classify_taxa' to true."
     }
 
@@ -121,7 +128,7 @@ workflow {
     switch (mode) {
         case 'short_read':
             SHORT_READ_PIPELINE(readsCh)
-            if (runFaprotax || runFunguild) {
+            if (runFaprotax || runFunguild || runEukfunc) {
                 DOWNSTREAM_INTERPRETATION(
                     SHORT_READ_PIPELINE.out.feature_table,
                     SHORT_READ_PIPELINE.out.feature_refseqs
@@ -131,7 +138,7 @@ workflow {
 
         case 'long_read':
             LONG_READ_PIPELINE(readsCh)
-            if (runFaprotax || runFunguild) {
+            if (runFaprotax || runFunguild || runEukfunc) {
                 DOWNSTREAM_INTERPRETATION(
                     LONG_READ_PIPELINE.out.feature_table,
                     LONG_READ_PIPELINE.out.feature_refseqs
@@ -141,7 +148,7 @@ workflow {
 
         case 'seq_table':
             SEQ_TABLE_PIPELINE(seqtableCh)
-            if (runFaprotax || runFunguild) {
+            if (runFaprotax || runFunguild || runEukfunc) {
                 DOWNSTREAM_INTERPRETATION(
                     SEQ_TABLE_PIPELINE.out.feature_table,
                     SEQ_TABLE_PIPELINE.out.feature_refseqs

@@ -17,7 +17,7 @@ DADA2-NF is an nf-core-compliant Nextflow pipeline that implements the DADA2 amp
 - **Sanger sequencing**: AB1 files (development in progress)
 - **Taxonomic classification**: DECIPHER (short-read) and DADA2 (long-read)
 - **Phylogenetic analysis**: Automated tree construction with MAFFT + IQ-TREE/FastTree
-- **Functional prediction**: FAPROTAX (16S rRNA) and FUNGuild (ITS) integration
+- **Functional prediction**: FAPROTAX (16S rRNA), EukFunc (18S rRNA) and FUNGuild (ITS) integration
 - **Container support**: Singularity
 
 ## Quick Start
@@ -57,11 +57,11 @@ See [Installation Guide](docs/installation.md) and [Usage Guide](docs/usage.md) 
 4. **Infer samples** - Identify unique sequence variants (ASVs) per sample
 5. **Remove chimera** - Detect and remove chimeric sequences
 6. **Track reads** - Monitor read attrition through pipeline
-7. **Classify taxa** - Assign taxonomy with DECIPHER
-8. **Aggregate taxonomy** - Rank-based aggregation
+7. **Classify taxa** - Assign taxonomy with DECIPHER (separate pipeline branches for 16S and 18S rRNA data)
+8. **Aggregate taxonomy** - Rank-based aggregation (separate pipeline branches for 16S and 18S rRNA data)
 9. **Build guide tree** - Generate phylogenetic tree (ITS only)
 10. **Calculate phylogenetic tree** -  Phylogenetic inference with FastTree or IQTree (ITS only)
-11. **Functional prediction** - FAPROTAX or FUNGuild
+11. **Functional prediction** - FAPROTAX, EukFunc or FUNGuild
 
 ### Long-Read Workflow
 1. **Remove primers** - Strip primer sequences
@@ -76,11 +76,11 @@ See [Installation Guide](docs/installation.md) and [Usage Guide](docs/usage.md) 
 10. **Functional prediction** - FAPROTAX
 
 ### Sequence-Table Workflow
-1. **Classify taxa** - Assign taxonomy with DECIPHER
-2. **Aggregate taxonomy** - Rank-based aggregation
+1. **Classify taxa** - Assign taxonomy with DECIPHER (separate pipeline branches for 16S and 18S rRNA data)
+2. **Aggregate taxonomy** - Rank-based aggregation (separate pipeline branches for 16S and 18S rRNA data)
 3. **Build guide tree** - Generate phylogenetic tree (ITS only)
 4. **Calculate phylogenetic tree** -  Phylogenetic inference with FastTree or IQTree (ITS only)
-5. **Functional prediction** - FAPROTAX or FUNGuild
+5. **Functional prediction** - FAPROTAX, EukFunc or FUNGuild
 
 ## Documentation
 
@@ -103,7 +103,7 @@ See [Installation Guide](docs/installation.md) and [Usage Guide](docs/usage.md) 
 
 ### 🌳 Advanced Analysis
 - Taxonomy-based and de novo guide tree construction
-- Integrated functional prediction (PiCrust2, FUNGuild)
+- Integrated functional prediction (FAPROTAX, EukFunc, FUNGuild)
 - Support for multiple reference databases
 
 ### ♻️ Reproducibility
@@ -123,9 +123,10 @@ See [Installation Guide](docs/installation.md) and [Usage Guide](docs/usage.md) 
 ### Essential Parameters
 ```bash
 --workflow_mode       # 'short_read', 'long_read' or 'seq_table' (default: short_read)
+--marker_gene         # '16S', '18S' or 'ITS'
 --input_reads         # Path to FASTQ directory
 --outdir              # Output directory (default: results)
---seq_table            # DADA2-type sequence table in RDS format (required for seq_table mode)
+--seq_table           # DADA2-type sequence table in RDS format (required for seq_table mode)
 ```
 
 ### Primer Removal (Short-read)
@@ -189,7 +190,9 @@ Results are organized by processing step in the output directory:
 - `samples/` - Inferred sequences per sample
 - `chimera_removal/` - Chimera-free sequence table
 - `classification/` - Taxonomic assignments
+- `aggregation/` - Count tables aggregated to different taxonomic levels
 - `phylogeny/` - Phylogenetic tree
+- `downstream/` - Functional prediction of amplicon ASVs
 - `read_tracking.tsv` - Read count statistics through pipeline
 
 See [Output Documentation](docs/output.md) for detailed file descriptions.

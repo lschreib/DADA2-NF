@@ -4,6 +4,7 @@ outdir: results/test-short-16S-faprotax
 marker_gene: 16S
 classify_taxa: true
 guide_tree: false
+run_picrust: true
 run_faprotax: true
 run_funguild: false
 remove_primers:

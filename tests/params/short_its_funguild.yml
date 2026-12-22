@@ -9,3 +9,5 @@ run_funguild: true
 remove_primers:
   fwd_primer: 'CTTGGTCATTTAGAGGAAGTAA'
   rev_primer: 'GCTGCGTTCTTCATCGATGC'
+decipher_classify_taxa:
+  reference_database: '$DATABASES/dada2/decipher_classifier/unite/DECIPHER_UNITE_v10.0_20241129.rds'
